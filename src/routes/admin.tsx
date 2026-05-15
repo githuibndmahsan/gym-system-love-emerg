@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { createContext, useContext, useState, useRef, useEffect } from "react";
 import { CameraCapture } from "@/components/CameraCapture";
 import { Toaster, toast } from "sonner";
@@ -110,9 +110,29 @@ const PLANS = [
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Medical = { bloodGroup:string; conditions:string[]; emergencyName:string; emergencyPhone:string; allergies:string };
-type Member = { id:string; name:string; phone:string; plan:string; fee:number; status:string; batch:string; dueDate:string; paidAmount:number; lastPayment:string; joinDate:string; medical:Medical };
+type Payment = { amount:number; method:string; submittedAt:string; note?:string };
+type Member = { id:string; name:string; phone:string; plan:string; fee:number; discount?:number; status:string; batch:string; dueDate:string; paidAmount:number; lastPayment:string; joinDate:string; medical:Medical; payments?: Payment[] };
 type Trainer = { id:string; name:string; phone:string; specialty:string; experience:number; schedule:string; salary:number; status:string; bio:string };
 type AttRecord = { arrived:boolean; arrivedTime:string; left:boolean; leftTime:string };
+
+type AppState = { members: Member[]; trainers: Trainer[]; imgs: Record<string,string> };
+const STORAGE_KEY = "lovable-gym-admin-state";
+function loadAppState(): AppState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as AppState | null;
+  } catch {
+    return null;
+  }
+}
+function saveAppState(state: AppState) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage failures
+  }
+}
 
 // ─── Initial Data ─────────────────────────────────────────────────────────────
 const INIT_MEMBERS: Member[] = [
@@ -155,6 +175,27 @@ const feeStatus = (m: Member) => {
   if (m.paidAmount > 0) return "Partial";
   if (new Date(m.dueDate) < new Date()) return "Overdue";
   return "Unpaid";
+};
+
+function getLast12MonthPayments(payments?: Payment[]) {
+  const now = new Date();
+  const months = Array.from({ length: 12 }, (_, idx) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - (11 - idx), 1);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    return { key, label: date.toLocaleDateString("en-US", { month: "short", year: "numeric" }), total: 0, payments: [] as Payment[] };
+  });
+  const map = new Map(months.map((m) => [m.key, m]));
+  (payments ?? []).forEach((p) => {
+    const submitted = new Date(p.submittedAt || "");
+    if (isNaN(submitted.getTime())) return;
+    const key = `${submitted.getFullYear()}-${String(submitted.getMonth() + 1).padStart(2, "0")}`;
+    const entry = map.get(key);
+    if (entry) {
+      entry.total += p.amount;
+      entry.payments.push(p);
+    }
+  });
+  return months;
 };
 
 // ─── Small Components ─────────────────────────────────────────────────────────
@@ -227,6 +268,18 @@ function PhotoPicker({ preview, onPreview, targetId, t }: {
 }) {
   const [camOpen, setCamOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const blobToDataUrl = (file: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("Failed to convert image"));
+      };
+      reader.onerror = () => reject(new Error("Failed to read image file"));
+      reader.readAsDataURL(file);
+    });
+
   return (
     <div style={{ marginBottom:20 }}>
       <div style={{ fontSize:11, color:C.textMuted, marginBottom:8, fontWeight:500 }}>{t("photoCapture")}</div>
@@ -245,7 +298,7 @@ function PhotoPicker({ preview, onPreview, targetId, t }: {
             {t("uploadFile")}
           </button>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style={{ display:"none" }}
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) { onPreview(URL.createObjectURL(f)); e.target.value = ""; } }} />
+            onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { const dataUrl = await blobToDataUrl(f); onPreview(dataUrl); } catch (err) { console.error(err); toast.error("Unable to load image"); } e.target.value = ""; } }} />
         </div>
       </div>
       <CameraCapture open={camOpen} onOpenChange={setCamOpen} title={t("photoCapture")}
@@ -256,9 +309,10 @@ function PhotoPicker({ preview, onPreview, targetId, t }: {
 
 // ─── Member Form ──────────────────────────────────────────────────────────────
 const BLANK_MEMBER = (): Omit<Member, "id"> & { id?: string } => ({
-  name:"", phone:"", plan:"Starter", fee:2500, status:"Active", batch:"Morning",
+  name:"", phone:"", plan:"Starter", fee:2500, discount:0, status:"Active", batch:"Morning",
   dueDate:"", paidAmount:0, lastPayment:"", joinDate:new Date().toISOString().slice(0,10),
   medical:{ bloodGroup:"Unknown", conditions:[], emergencyName:"", emergencyPhone:"", allergies:"" },
+  payments: [],
 });
 
 function MemberForm({ initial, existingId, onSave, onClose, members, t }: {
@@ -280,7 +334,22 @@ function MemberForm({ initial, existingId, onSave, onClose, members, t }: {
     if (!form.name.trim()) { toast.error(t("nameRequired")); return; }
     const id = existingId ?? genId("GM", members);
     const plan = PLANS.find((p) => p.name === form.plan);
-    onSave({ ...(form as Member), id, fee: plan?.monthly ?? form.fee }, preview);
+    // Apply discount (if any) to plan monthly fee
+    const discountPercent = (form as any).discount ?? 0;
+    const baseFee = plan?.monthly ?? form.fee;
+    const finalFee = discountPercent ? Math.round(baseFee * (1 - discountPercent / 100)) : baseFee;
+    // If dueDate is empty or equal to joinDate, default dueDate to one month after joinDate
+    let due = form.dueDate;
+    try {
+      if (!due || due === form.joinDate) {
+        const jd = new Date(form.joinDate);
+        jd.setMonth(jd.getMonth() + 1);
+        due = jd.toISOString().slice(0,10);
+      }
+    } catch (e) { /* ignore */ }
+    const existing = members.find((x) => x.id === id);
+    const payments = (existing as any)?.payments ?? [];
+    onSave({ ...(form as Member), id, fee: finalFee, discount: discountPercent, dueDate: due, payments }, preview);
   };
 
   return (
@@ -314,6 +383,17 @@ function MemberForm({ initial, existingId, onSave, onClose, members, t }: {
             <select style={{ ...inputStyle }} value={form.batch} onChange={(e) => set("batch", e.target.value)}>
               <option>Morning</option><option>Evening</option>
             </select>
+          </div>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:12 }}>
+          <div>
+            <label style={labelStyle}>Discount (%)</label>
+            <input style={inputStyle} type="number" min={0} max={100} value={(form as any).discount ?? 0} onChange={(e) => set("discount", Number(e.target.value))} />
+            <div style={{ fontSize:10, color:C.textMuted, marginTop:6 }}>Discount is applied to the selected plan's monthly fee and updates the effective fee automatically.</div>
+          </div>
+          <div>
+            <label style={labelStyle}>Monthly Fee (effective)</label>
+            <input style={inputStyle} value={`₨${form.fee.toLocaleString()}`} readOnly />
           </div>
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:20 }}>
@@ -778,6 +858,14 @@ function MembersPage({ members, setMembers, t }: {
         {filtered.map((m) => {
           const isOpen = selected === m.id;
           const hasConditions = m.medical.conditions.length > 0;
+          const last12 = getLast12MonthPayments(m.payments);
+          const formatSubmitted = (p: Payment) => {
+            const at = new Date(p.submittedAt || "");
+            if (!isNaN(at.getTime())) {
+              return at.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+            }
+            return p.submittedAt || "Unknown";
+          };
           return (
             <div key={m.id} style={{ background:C.card, border:`1px solid ${isOpen ? C.orange+"55" : C.border}`, borderRadius:16, padding:"14px 16px", cursor:"pointer", transition:"all 0.2s" }} onClick={() => setSelected(isOpen ? null : m.id)}>
               <div style={{ display:"flex", alignItems:"center", gap:12 }}>
@@ -804,17 +892,30 @@ function MembersPage({ members, setMembers, t }: {
                   <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:8, marginBottom:14 }}>
                     {[
                       { label:t("joinedOn"), val:m.joinDate },
-                      { label:t("dueDate"), val:m.dueDate },
+                      { label:t("dueDate"), val:m.dueDate, kind:"due" },
                       { label:"Last Payment", val:m.lastPayment },
                       { label:"Paid", val:`₨${m.paidAmount.toLocaleString()}` },
+                      { label:"Discount", val: m.discount ? `${m.discount}%` : "—" },
                       { label:t("bloodGroup"), val:m.medical.bloodGroup },
                       { label:"Fee Status", val:feeStatus(m) },
-                    ].map((f) => (
-                      <div key={f.label} style={{ background:C.darker, borderRadius:10, padding:"10px 12px" }}>
-                        <div style={{ fontSize:9, color:C.textMuted, marginBottom:2 }}>{f.label}</div>
-                        <div style={{ fontSize:12, fontWeight:700, color:C.text }}>{f.val}</div>
-                      </div>
-                    ))}
+                    ].map((f) => {
+                      const isDue = (f as any).kind === "due";
+                      let color = C.text;
+                      if (isDue) {
+                        try {
+                          const d = new Date(m.dueDate);
+                          const diff = Math.ceil((d.getTime() - new Date().getTime()) / (1000*60*60*24));
+                          if (diff < 0) color = C.red;
+                          else if (diff <= 3) color = C.amber;
+                        } catch (e) { /* ignore */ }
+                      }
+                      return (
+                        <div key={f.label} style={{ background:C.darker, borderRadius:10, padding:"10px 12px" }}>
+                          <div style={{ fontSize:9, color:C.textMuted, marginBottom:2 }}>{f.label}</div>
+                          <div style={{ fontSize:12, fontWeight:700, color: color }}>{f.val}</div>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* Medical section */}
@@ -826,6 +927,48 @@ function MembersPage({ members, setMembers, t }: {
                       {m.medical.emergencyName && <div style={{ fontSize:11, color:C.textMuted }}>Emergency: <span style={{ color:C.text }}>{m.medical.emergencyName}</span> · {m.medical.emergencyPhone}</div>}
                     </div>
                   )}
+
+                  {/* Transactions */}
+                  <div style={{ marginTop:12, marginBottom:12 }}>
+                    <div style={{ fontSize:12, fontWeight:800, color:C.orange, marginBottom:8 }}>💳 Transactions</div>
+                    { (m as any).payments && (m as any).payments.length > 0 ? (
+                      <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                        {(m as any).payments.slice().reverse().map((p:Payment, i:number) => (
+                          <div key={i} style={{ display:"flex", justifyContent:"space-between", background:C.darker, borderRadius:8, padding:"8px 10px" }}>
+                            <div style={{ fontSize:12, color:C.text }}><span style={{ fontWeight:700 }}>{p.method}</span> · {formatSubmitted(p)}</div>
+                            <div style={{ fontSize:12, fontWeight:800, color:C.green }}>₨{p.amount.toLocaleString()}</div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize:12, color:C.textMuted }}>No transactions yet.</div>
+                    )}
+                  </div>
+
+                  <div style={{ marginTop:12, marginBottom:12, background:C.darker, borderRadius:14, padding:14 }}>
+                    <div style={{ fontSize:12, fontWeight:800, color:C.orange, marginBottom:10 }}>🗓 Last 12 Months Fee Breakdown</div>
+                    {last12.map((month) => (
+                      <div key={month.key} style={{ marginBottom:10, padding:"10px 12px", background:C.card, borderRadius:10, border:`1px solid ${C.border}` }}>
+                        <div style={{ display:"flex", justifyContent:"space-between", gap:10, flexWrap:"wrap" }}>
+                          <div style={{ fontSize:12, color:C.text, fontWeight:700 }}>{month.label}</div>
+                          <div style={{ fontSize:12, color:C.green, fontWeight:700 }}>Paid: ₨{month.total.toLocaleString()}</div>
+                        </div>
+                        {month.payments.length > 0 ? (
+                          <div style={{ marginTop:8, display:"grid", gap:6 }}>
+                            {month.payments.map((payment, idx) => (
+                              <div key={idx} style={{ display:"flex", justifyContent:"space-between", gap:10, fontSize:11, color:C.textMuted }}>
+                                <span>{payment.method}</span>
+                                <span>{formatSubmitted(payment)}</span>
+                                <span style={{ color:C.text, fontWeight:700 }}>₨{payment.amount.toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div style={{ marginTop:8, fontSize:11, color:C.textMuted }}>No payments recorded this month.</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
 
                   {/* Actions */}
                   <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
@@ -1117,6 +1260,7 @@ function MonthlyReport({ member, onClose, t }: {
           <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:10 }}>
             {[
               { label:"Monthly Fee",   val:`₨${member.fee.toLocaleString()}` },
+              { label:"Discount",      val: member.discount ? `${member.discount}%` : "—" },
               { label:"Paid Amount",   val:`₨${member.paidAmount.toLocaleString()}`, color: member.paidAmount >= member.fee ? C.green : C.amber },
               { label:"Balance Due",   val:`₨${due.toLocaleString()}`,               color: due > 0 ? C.red : C.green },
               { label:"Fee Status",    val: fs,                                       color: fs==="Paid"?C.green:fs==="Overdue"?C.red:C.amber },
@@ -1137,6 +1281,26 @@ function MonthlyReport({ member, onClose, t }: {
               <div style={{ height:"100%", width:`${Math.min(100,(member.paidAmount/member.fee)*100)}%`, background: due===0?C.green:C.amber, borderRadius:3, transition:"width 0.5s" }} />
             </div>
             <div style={{ fontSize:10, color:C.textMuted, marginTop:4 }}>{Math.round((member.paidAmount/member.fee)*100)}% paid · ₨{member.paidAmount.toLocaleString()} of ₨{member.fee.toLocaleString()}</div>
+          </div>
+          {/* Payment history */}
+          <div style={{ marginTop:12 }}>
+            <div style={{ fontSize:12, fontWeight:800, color:C.orange, marginBottom:8 }}>💳 Payment History</div>
+            {member.payments && member.payments.length > 0 ? (
+              <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                {member.payments.slice().reverse().map((p, i) => {
+                  const dt = new Date(p.submittedAt || "");
+                  const submittedString = !isNaN(dt.getTime()) ? dt.toLocaleString("en-US", { dateStyle:"medium", timeStyle:"short" }) : p.submittedAt || "Unknown";
+                  return (
+                    <div key={i} style={{ display:"flex", justifyContent:"space-between", background:C.darker, borderRadius:8, padding:"8px 10px" }}>
+                      <div style={{ fontSize:12, color:C.text }}><span style={{ fontWeight:700 }}>{p.method}</span> · {submittedString}</div>
+                      <div style={{ fontSize:12, fontWeight:800, color:C.green }}>₨{p.amount.toLocaleString()}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ fontSize:12, color:C.textMuted }}>No payments recorded.</div>
+            )}
           </div>
         </div>
 
@@ -1207,7 +1371,7 @@ function MonthlyReport({ member, onClose, t }: {
 }
 
 // ─── Fees Page ────────────────────────────────────────────────────────────────
-function FeesPage({ members, t }: { members: Member[]; t:(k:keyof typeof TR.en)=>string }) {
+function FeesPage({ members, setMembers, t }: { members: Member[]; setMembers: React.Dispatch<React.SetStateAction<Member[]>>; t:(k:keyof typeof TR.en)=>string }) {
   const [payModal, setPayModal] = useState<Member | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("Cash");
@@ -1236,7 +1400,26 @@ function FeesPage({ members, t }: { members: Member[]; t:(k:keyof typeof TR.en)=
             </div>
             <div style={{ display:"flex", gap:10 }}>
               <button onClick={() => setPayModal(null)} style={{ flex:1, background:"transparent", border:`1px solid ${C.border}`, borderRadius:10, padding:12, color:C.textMuted, cursor:"pointer", fontWeight:600, minHeight:44 }}>{t("cancel")}</button>
-              <button onClick={() => { toast.success(`₨${payAmount||"0"} collected from ${payModal.name}`); setPayModal(null); setPayAmount(""); }} style={{ flex:2, background:C.orange, border:"none", borderRadius:10, padding:12, color:"#fff", cursor:"pointer", fontWeight:800, minHeight:44 }}>{t("collect")}</button>
+              <button onClick={() => {
+                const amt = Math.max(0, Number(payAmount) || 0);
+                if (amt <= 0) { toast.error("Enter valid amount"); return; }
+                // Update member record
+                setMembers((prev) => prev.map((m) => {
+                  if (m.id !== payModal.id) return m;
+                  const newPaid = (m.paidAmount || 0) + amt;
+                  const timestamp = new Date().toISOString();
+                  const today = timestamp.slice(0,10);
+                  // advance due date by one month from existing due if it's in future, otherwise from today
+                  let base = new Date(m.dueDate);
+                  if (isNaN(base.getTime()) || base < new Date()) base = new Date();
+                  base.setMonth(base.getMonth() + 1);
+                  const newDue = base.toISOString().slice(0,10);
+                  toast.success(`₨${amt} collected from ${m.name}`);
+                  const newPayments = [ ...(m as any).payments ?? [], { amount: amt, method: payMethod, submittedAt: timestamp } as Payment ];
+                  return { ...m, paidAmount: newPaid, lastPayment: today, dueDate: newDue, payments: newPayments };
+                }));
+                setPayModal(null); setPayAmount("");
+              }} style={{ flex:2, background:C.orange, border:"none", borderRadius:10, padding:12, color:"#fff", cursor:"pointer", fontWeight:800, minHeight:44 }}>{t("collect")}</button>
             </div>
           </div>
         </div>
@@ -1263,11 +1446,12 @@ function FeesPage({ members, t }: { members: Member[]; t:(k:keyof typeof TR.en)=
                 <Avatar name={m.name} size={44} id={m.id} />
                 <div style={{ flex:1, minWidth:140 }}>
                   <div style={{ fontSize:14, fontWeight:700, color:C.text }}>{m.name}</div>
-                  <div style={{ fontSize:10, color:C.textMuted }}>{m.id} · {m.plan} · Due: {m.dueDate}</div>
+                  <div style={{ fontSize:10, color:C.textMuted }}>{m.id} · {m.plan} · Due: <span style={{ color: (() => { try { const d=new Date(m.dueDate); const diff=Math.ceil((d.getTime()-new Date().getTime())/(1000*60*60*24)); return diff<0?C.red:diff<=3?C.amber:C.text; } catch (e){ return C.text; } })() }}>{m.dueDate}</span></div>
                   <div style={{ marginTop:6, height:4, background:C.border, borderRadius:2, overflow:"hidden", maxWidth:200 }}>
                     <div style={{ height:"100%", width:`${pct}%`, background:status==="Paid"?C.green:status==="Overdue"?C.red:C.amber, borderRadius:2, transition:"width 0.5s" }} />
                   </div>
                   <div style={{ fontSize:9, color:C.textMuted, marginTop:2 }}>₨{m.paidAmount.toLocaleString()} of ₨{m.fee.toLocaleString()}</div>
+                  {m.discount ? <div style={{ fontSize:10, color:C.textMuted, marginTop:4 }}>Discount: <b style={{ color:C.orange }}>{m.discount}%</b></div> : null}
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:6, flexShrink:0 }}>
                   <Badge status={status} />
@@ -1399,7 +1583,12 @@ function AnalyticsPage({ members, t }: { members: Member[]; t:(k:keyof typeof TR
 // ─── CEO / About Page ─────────────────────────────────────────────────────────
 function CeoPage({ t }: { t:(k:keyof typeof TR.en)=>string }) {
   const { lang } = useContext(LangCtx);
+  const { imgs, setImg } = useContext(ImagesCtx);
   const isUr = lang === "ur";
+  const [ceoPreview, setCeoPreview] = useState<string | null>(imgs.ceo ?? null);
+  useEffect(() => { setCeoPreview(imgs.ceo ?? null); }, [imgs.ceo]);
+  const saveCeoImage = (url: string) => { setImg("ceo", url); setCeoPreview(url); };
+
   return (
     <div>
       <div style={{ marginBottom:22 }}>
@@ -1409,7 +1598,14 @@ function CeoPage({ t }: { t:(k:keyof typeof TR.en)=>string }) {
 
       {/* CEO card */}
       <div style={{ background:C.card, border:`1px solid ${C.border}`, borderRadius:20, padding:24, marginBottom:16, display:"flex", alignItems:"flex-start", gap:20, flexWrap:"wrap" }}>
-        <div style={{ width:80, height:80, borderRadius:"50%", background:C.orange+"22", border:`3px solid ${C.orange}44`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:32, flexShrink:0 }}>👤</div>
+        <div style={{ width:100, minWidth:100, display:"flex", flexDirection:"column", alignItems:"center", gap:10, flexShrink:0 }}>
+          {ceoPreview ? (
+            <img src={ceoPreview} alt="CEO" style={{ width:100, height:100, borderRadius:"50%", objectFit:"cover", border:`3px solid ${C.orange}44` }} />
+          ) : (
+            <div style={{ width:100, height:100, borderRadius:"50%", background:C.orange+"22", border:`3px solid ${C.orange}44`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:36 }}>👤</div>
+          )}
+          <PhotoPicker preview={ceoPreview} onPreview={saveCeoImage} targetId="ceo" t={t} />
+        </div>
         <div style={{ flex:1, minWidth:200 }}>
           <div style={{ fontSize:18, fontWeight:900, color:C.text }}>{isUr ? GYM.ceoNameUrdu : GYM.ceoName}</div>
           <div style={{ fontSize:12, color:C.orange, fontWeight:700, marginBottom:12 }}>{isUr ? GYM.ceoTitleUrdu : GYM.ceoTitle}</div>
@@ -1713,10 +1909,15 @@ function AdminApp() {
   const [page, setPage] = useState("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [members, setMembers] = useState<Member[]>(INIT_MEMBERS);
-  const [trainers, setTrainers] = useState<Trainer[]>(INIT_TRAINERS);
-  const [imgs, setImgsState] = useState<Record<string, string>>({});
+  const initialState = loadAppState();
+  const [members, setMembers] = useState<Member[]>(initialState?.members ?? INIT_MEMBERS);
+  const [trainers, setTrainers] = useState<Trainer[]>(initialState?.trainers ?? INIT_TRAINERS);
+  const [imgs, setImgsState] = useState<Record<string, string>>(initialState?.imgs ?? {});
   const setImg = (id: string, url: string) => setImgsState((p) => ({ ...p, [id]: url }));
+
+  useEffect(() => {
+    saveAppState({ members, trainers, imgs });
+  }, [members, trainers, imgs]);
 
   const t = (k: keyof typeof TR.en) => (TR[lang] as Record<string, string>)[k] ?? TR.en[k];
 
@@ -1742,7 +1943,7 @@ function AdminApp() {
     register:   <MonthlyRegisterPage members={members} t={t} />,
     members:    <MembersPage members={members} setMembers={setMembers} t={t} />,
     trainers:   <TrainersPage trainers={trainers} setTrainers={setTrainers} t={t} />,
-    fees:       <FeesPage members={members} t={t} />,
+    fees:       <FeesPage members={members} setMembers={setMembers} t={t} />,
     plans:      <PlansPage t={t} />,
     analytics:  <AnalyticsPage members={members} t={t} />,
     ceo:        <CeoPage t={t} />,
@@ -1784,7 +1985,10 @@ function AdminApp() {
         <div style={{ background:C.darker, borderBottom:`1px solid ${C.border}`, padding:"0 16px", height:54, display:"flex", alignItems:"center", justifyContent:"space-between", position:"sticky", top:0, zIndex:100, gap:10 }}>
           <div style={{ display:"flex", alignItems:"center", gap:10 }}>
             <button className="adm-mob-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} style={{ background:"none", border:"none", color:C.text, fontSize:22, cursor:"pointer", display:"none", minWidth:44, minHeight:44, alignItems:"center", justifyContent:"center" }}>☰</button>
-            <div style={{ fontSize:13, fontWeight:900, color:C.orange, letterSpacing:1 }}>{lang==="ur" ? GYM.nameUrdu : GYM.name}</div>
+            <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+              <div style={{ fontSize:13, fontWeight:900, color:C.orange, letterSpacing:1 }}>{lang==="ur" ? GYM.nameUrdu : GYM.name}</div>
+              <Link to="/" style={{ fontSize:13, fontWeight:700, padding:"6px 10px", borderRadius:8, background:C.card, border:`1px solid ${C.border}`, color:C.text, textDecoration:"none" }}>Home</Link>
+            </div>
           </div>
           <div style={{ display:"flex", alignItems:"center", gap:8 }}>
             {/* Language toggle */}

@@ -35,24 +35,82 @@ export const SCHEDULE = [
   { time: "20:00", class: "Yoga & Recovery", trainer: "Nadia Shaikh", batch: "Evening", spots: 12, level: "Beginner" },
 ];
 
+export type MemberHistoryEntry = {
+  date: string;
+  status: "Present" | "Absent" | "Off";
+  checkIn?: string;
+  checkOut?: string;
+  duration?: string;
+};
+
+const prand = (seed: number) => ((seed * 9301 + 49297) % 233280) / 233280;
+const strHash = (s: string) => s.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+const generateMemberHistory = (id: string, batch: "Morning" | "Evening", days = 35): MemberHistoryEntry[] => {
+  const history: MemberHistoryEntry[] = [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const day = new Date(today);
+    day.setDate(day.getDate() - offset);
+    const dateKey = day.toISOString().slice(0, 10);
+    const isSunday = day.getDay() === 0;
+
+    if (isSunday) {
+      history.push({ date: dateKey, status: "Off" });
+      continue;
+    }
+
+    const seed = strHash(`${id}-${dateKey}`);
+    const present = prand(seed) > 0.2;
+
+    if (!present) {
+      history.push({ date: dateKey, status: "Absent" });
+      continue;
+    }
+
+    const startHour = batch === "Morning" ? 6 : 17;
+    const startOffset = Math.floor(prand(seed + 1) * 60);
+    const durationMin = 60 + Math.floor(prand(seed + 2) * 80);
+    const checkInHour = startHour + Math.floor(startOffset / 60);
+    const checkInMinute = startOffset % 60;
+    const checkOutTotal = checkInHour * 60 + checkInMinute + durationMin;
+    const checkOutHour = Math.floor(checkOutTotal / 60);
+    const checkOutMinute = checkOutTotal % 60;
+
+    history.push({
+      date: dateKey,
+      status: "Present",
+      checkIn: `${pad2(checkInHour)}:${pad2(checkInMinute)}`,
+      checkOut: `${pad2(checkOutHour)}:${pad2(checkOutMinute)}`,
+      duration: `${Math.floor(durationMin / 60)}h ${durationMin % 60}m`,
+    });
+  }
+
+  return history;
+};
+
 export type Member = {
   id: string; name: string; phone: string; plan: string; fee: number;
   status: "Active" | "Expired" | "Frozen"; batch: "Morning" | "Evening";
   dueDate: string; paidAmount: number; lastPayment: string; joinDate: string;
   goal: string; trainer: string; streak: number; sessions: number;
+  history: MemberHistoryEntry[];
 };
 
 export const MEMBERS: Member[] = [
-  { id: "GM001", name: "Ahmed Raza", phone: "+92 300 1234567", plan: "Elite", fee: 9000, status: "Active", batch: "Morning", dueDate: "2026-06-01", paidAmount: 9000, lastPayment: "2026-05-01", joinDate: "2024-01-15", goal: "Muscle Gain", trainer: "Ali Raza", streak: 12, sessions: 48 },
-  { id: "GM002", name: "Fatima Khan", phone: "+92 301 2345678", plan: "Pro", fee: 5000, status: "Active", batch: "Evening", dueDate: "2026-05-20", paidAmount: 5000, lastPayment: "2026-04-20", joinDate: "2024-03-10", goal: "Weight Loss", trainer: "Sara Khan", streak: 7, sessions: 32 },
-  { id: "GM003", name: "Usman Ali", phone: "+92 302 3456789", plan: "Starter", fee: 2500, status: "Active", batch: "Morning", dueDate: "2026-05-15", paidAmount: 0, lastPayment: "2026-04-15", joinDate: "2024-06-01", goal: "Fitness", trainer: "—", streak: 3, sessions: 15 },
-  { id: "GM004", name: "Sana Malik", phone: "+92 303 4567890", plan: "Elite", fee: 9000, status: "Active", batch: "Evening", dueDate: "2026-06-10", paidAmount: 9000, lastPayment: "2026-05-10", joinDate: "2023-11-20", goal: "Toning", trainer: "Ali Raza", streak: 21, sessions: 72 },
-  { id: "GM005", name: "Hassan Sheikh", phone: "+92 304 5678901", plan: "Pro", fee: 5000, status: "Expired", batch: "Morning", dueDate: "2026-05-01", paidAmount: 2500, lastPayment: "2026-04-01", joinDate: "2024-02-14", goal: "Strength", trainer: "Omar Farooq", streak: 0, sessions: 28 },
-  { id: "GM006", name: "Ayesha Noor", phone: "+92 305 6789012", plan: "Starter", fee: 2500, status: "Active", batch: "Evening", dueDate: "2026-06-05", paidAmount: 2500, lastPayment: "2026-05-05", joinDate: "2024-04-22", goal: "Cardio", trainer: "—", streak: 5, sessions: 20 },
-  { id: "GM007", name: "Bilal Ahmad", phone: "+92 306 7890123", plan: "Elite", fee: 9000, status: "Active", batch: "Morning", dueDate: "2026-06-08", paidAmount: 9000, lastPayment: "2026-05-08", joinDate: "2023-09-01", goal: "Performance", trainer: "Ali Raza", streak: 30, sessions: 96 },
-  { id: "GM008", name: "Zara Hussain", phone: "+92 307 8901234", plan: "Pro", fee: 5000, status: "Active", batch: "Evening", dueDate: "2026-05-25", paidAmount: 0, lastPayment: "2026-04-25", joinDate: "2024-07-11", goal: "Flexibility", trainer: "Sara Khan", streak: 4, sessions: 18 },
-  { id: "GM009", name: "Kamran Iqbal", phone: "+92 308 9012345", plan: "Pro", fee: 5000, status: "Active", batch: "Morning", dueDate: "2026-06-15", paidAmount: 5000, lastPayment: "2026-05-15", joinDate: "2024-08-01", goal: "Muscle Gain", trainer: "Ali Raza", streak: 2, sessions: 10 },
-  { id: "GM010", name: "Nadia Shaikh", phone: "+92 309 0123456", plan: "Elite", fee: 9000, status: "Active", batch: "Evening", dueDate: "2026-06-20", paidAmount: 9000, lastPayment: "2026-05-20", joinDate: "2023-12-01", goal: "Overall Health", trainer: "Sara Khan", streak: 18, sessions: 60 },
+  { id: "GM001", name: "Ahmed Raza", phone: "+92 300 1234567", plan: "Elite", fee: 9000, status: "Active", batch: "Morning", dueDate: "2026-06-01", paidAmount: 9000, lastPayment: "2026-05-01", joinDate: "2024-01-15", goal: "Muscle Gain", trainer: "Ali Raza", streak: 12, sessions: 48, history: generateMemberHistory("GM001", "Morning", 35) },
+  { id: "GM002", name: "Fatima Khan", phone: "+92 301 2345678", plan: "Pro", fee: 5000, status: "Active", batch: "Evening", dueDate: "2026-05-20", paidAmount: 5000, lastPayment: "2026-04-20", joinDate: "2024-03-10", goal: "Weight Loss", trainer: "Sara Khan", streak: 7, sessions: 32, history: generateMemberHistory("GM002", "Evening", 35) },
+  { id: "GM003", name: "Usman Ali", phone: "+92 302 3456789", plan: "Starter", fee: 2500, status: "Active", batch: "Morning", dueDate: "2026-05-15", paidAmount: 0, lastPayment: "2026-04-15", joinDate: "2024-06-01", goal: "Fitness", trainer: "—", streak: 3, sessions: 15, history: generateMemberHistory("GM003", "Morning", 35) },
+  { id: "GM004", name: "Sana Malik", phone: "+92 303 4567890", plan: "Elite", fee: 9000, status: "Active", batch: "Evening", dueDate: "2026-06-10", paidAmount: 9000, lastPayment: "2026-05-10", joinDate: "2023-11-20", goal: "Toning", trainer: "Ali Raza", streak: 21, sessions: 72, history: generateMemberHistory("GM004", "Evening", 35) },
+  { id: "GM005", name: "Hassan Sheikh", phone: "+92 304 5678901", plan: "Pro", fee: 5000, status: "Expired", batch: "Morning", dueDate: "2026-05-01", paidAmount: 2500, lastPayment: "2026-04-01", joinDate: "2024-02-14", goal: "Strength", trainer: "Omar Farooq", streak: 0, sessions: 28, history: generateMemberHistory("GM005", "Morning", 35) },
+  { id: "GM006", name: "Ayesha Noor", phone: "+92 305 6789012", plan: "Starter", fee: 2500, status: "Active", batch: "Evening", dueDate: "2026-06-05", paidAmount: 2500, lastPayment: "2026-05-05", joinDate: "2024-04-22", goal: "Cardio", trainer: "—", streak: 5, sessions: 20, history: generateMemberHistory("GM006", "Evening", 35) },
+  { id: "GM007", name: "Bilal Ahmad", phone: "+92 306 7890123", plan: "Elite", fee: 9000, status: "Active", batch: "Morning", dueDate: "2026-06-08", paidAmount: 9000, lastPayment: "2026-05-08", joinDate: "2023-09-01", goal: "Performance", trainer: "Ali Raza", streak: 30, sessions: 96, history: generateMemberHistory("GM007", "Morning", 35) },
+  { id: "GM008", name: "Zara Hussain", phone: "+92 307 8901234", plan: "Pro", fee: 5000, status: "Active", batch: "Evening", dueDate: "2026-05-25", paidAmount: 0, lastPayment: "2026-04-25", joinDate: "2024-07-11", goal: "Flexibility", trainer: "Sara Khan", streak: 4, sessions: 18, history: generateMemberHistory("GM008", "Evening", 35) },
+  { id: "GM009", name: "Kamran Iqbal", phone: "+92 308 9012345", plan: "Pro", fee: 5000, status: "Active", batch: "Morning", dueDate: "2026-06-15", paidAmount: 5000, lastPayment: "2026-05-15", joinDate: "2024-08-01", goal: "Muscle Gain", trainer: "Ali Raza", streak: 2, sessions: 10, history: generateMemberHistory("GM009", "Morning", 35) },
+  { id: "GM010", name: "Nadia Shaikh", phone: "+92 309 0123456", plan: "Elite", fee: 9000, status: "Active", batch: "Evening", dueDate: "2026-06-20", paidAmount: 9000, lastPayment: "2026-05-20", joinDate: "2023-12-01", goal: "Overall Health", trainer: "Sara Khan", streak: 18, sessions: 60, history: generateMemberHistory("GM010", "Evening", 35) },
 ];
 
 export const WEEKLY_ATT = [{ day: "Mon", v: 42 }, { day: "Tue", v: 38 }, { day: "Wed", v: 55 }, { day: "Thu", v: 60 }, { day: "Fri", v: 48 }, { day: "Sat", v: 52 }, { day: "Sun", v: 30 }];

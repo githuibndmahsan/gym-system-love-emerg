@@ -22,7 +22,7 @@ const SLIDES: Slide[] = [
     ),
     tagline: "Forge an unstoppable body with elite coaches and equipment engineered for athletes.",
     image:
-      "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=2400&q=85",
+      "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1600&q=70",
     primary: { label: "Join Now", to: "/pricing" },
     secondary: { label: "Explore Memberships", to: "/pricing" },
     stat: { label: "Members forged", value: "1,200+" },
@@ -36,7 +36,7 @@ const SLIDES: Slide[] = [
     ),
     tagline: "Hammer Strength, Rogue, Concept2 — calibrated daily, ready when you are.",
     image:
-      "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=2400&q=85",
+      "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=1600&q=70",
     primary: { label: "Start Free Trial", to: "/pricing" },
     secondary: { label: "Browse Classes", to: "/classes" },
     stat: { label: "Sessions / week", value: "60+" },
@@ -50,14 +50,14 @@ const SLIDES: Slide[] = [
     ),
     tagline: "Elite coaching, real accountability, and a community that pushes harder than you.",
     image:
-      "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=2400&q=85",
+      "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1600&q=70",
     primary: { label: "Join Now", to: "/pricing" },
     secondary: { label: "Meet Trainers", to: "/trainers" },
     stat: { label: "Avg. rating", value: "4.9 ★" },
   },
 ];
 
-const DURATION = 6000;
+const DURATION = 2000;
 
 export function HeroSlider() {
   const [active, setActive] = useState(0);
@@ -142,7 +142,7 @@ export function HeroSlider() {
 
   return (
     <section
-      className="relative h-[100svh] min-h-[640px] w-full overflow-hidden bg-black"
+      className="relative h-[78svh] min-h-[520px] w-full overflow-hidden bg-[var(--color-background)]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={onTouchStart}
@@ -172,8 +172,8 @@ export function HeroSlider() {
               }}
             />
             {/* Cinematic overlays */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/20" />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/20 to-transparent" />
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72), rgba(0,0,0,0.38))' }} />
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0.7), rgba(0,0,0,0.2), transparent)' }} />
             {/* Crystal sheen */}
             <div
               className="absolute inset-0 mix-blend-overlay opacity-40 pointer-events-none"
@@ -212,14 +212,14 @@ export function HeroSlider() {
               <span className="ember-bg rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-background flex items-center gap-1">
                 <Sparkles className="size-2.5" /> Live
               </span>
-              <span className="text-xs text-white/80 uppercase tracking-widest">
+              <span className="text-xs text-[var(--muted-foreground)] uppercase tracking-widest">
                 {SLIDES[active].eyebrow}
               </span>
             </div>
 
             <h1
               key={`t-${active}`}
-              className="font-display font-black uppercase leading-[0.88] tracking-tight text-white text-[clamp(3rem,9vw,8rem)] animate-fade-in"
+              className="font-display font-black uppercase leading-[0.88] tracking-tight text-[var(--foreground)] text-[clamp(3rem,9vw,8rem)] animate-fade-in"
               style={{ textShadow: "0 4px 40px rgba(0,0,0,0.45)" }}
             >
               {SLIDES[active].title}
@@ -227,7 +227,7 @@ export function HeroSlider() {
 
             <p
               key={`p-${active}`}
-              className="mt-6 max-w-xl text-base sm:text-lg text-white/80 leading-relaxed animate-fade-in"
+              className="mt-6 max-w-xl text-base sm:text-lg text-[var(--muted-foreground)] leading-relaxed animate-fade-in"
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
               {SLIDES[active].tagline}
@@ -241,7 +241,7 @@ export function HeroSlider() {
               <Link to={SLIDES[active].primary.to} className="btn-ember text-sm">
                 {SLIDES[active].primary.label} <ArrowRight className="size-4" />
               </Link>
-              <Link to={SLIDES[active].secondary.to} className="btn-ghost text-sm bg-white/5 backdrop-blur-md border-white/20 text-white hover:bg-white/10">
+              <Link to={SLIDES[active].secondary.to} className="btn-ghost text-sm">
                 {SLIDES[active].secondary.label}
               </Link>
             </div>
@@ -252,8 +252,8 @@ export function HeroSlider() {
                 <Sparkles className="size-4 text-background" strokeWidth={2.6} />
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-widest text-white/60">{SLIDES[active].stat.label}</div>
-                <div className="font-display text-xl font-bold text-white">{SLIDES[active].stat.value}</div>
+                <div className="text-[10px] uppercase tracking-widest text-[var(--muted-foreground)]">{SLIDES[active].stat.label}</div>
+                <div className="font-display text-xl font-bold text-[var(--foreground)]">{SLIDES[active].stat.value}</div>
               </div>
             </div>
           </div>
@@ -264,14 +264,14 @@ export function HeroSlider() {
       <button
         onClick={prev}
         aria-label="Previous slide"
-        className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 size-11 sm:size-12 rounded-full glass-strong flex items-center justify-center text-white hover:bg-white/15 hover:scale-105 transition"
+        className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 size-11 sm:size-12 rounded-full glass-strong flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--accent)]/15 hover:scale-105 transition"
       >
         <ChevronLeft className="size-5" />
       </button>
       <button
         onClick={next}
         aria-label="Next slide"
-        className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 size-11 sm:size-12 rounded-full glass-strong flex items-center justify-center text-white hover:bg-white/15 hover:scale-105 transition"
+        className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 size-11 sm:size-12 rounded-full glass-strong flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--accent)]/15 hover:scale-105 transition"
       >
         <ChevronRight className="size-5" />
       </button>
@@ -288,27 +288,27 @@ export function HeroSlider() {
                   onClick={() => go(i)}
                   aria-label={`Go to slide ${i + 1}`}
                   className={`relative h-1.5 rounded-full overflow-hidden transition-all duration-500 ${
-                    isActive ? "w-14 bg-white/25" : "w-6 bg-white/25 hover:bg-white/40"
+                    isActive ? "w-14 bg-[var(--border)]" : "w-6 bg-[var(--border)] hover:bg-[var(--accent)]/30"
                   }`}
                 >
                   {isActive && (
                     <span
-                      className="absolute inset-y-0 left-0 ember-bg rounded-full"
-                      style={{ width: `${progress}%`, transition: "width 80ms linear" }}
+                      className="absolute inset-y-0 left-0 rounded-full"
+                      style={{ width: `${progress}%`, background: "var(--accent)", transition: "width 80ms linear" }}
                     />
                   )}
                 </button>
               );
             })}
           </div>
-          <div className="ml-auto flex items-center gap-3 text-xs text-white/70 font-mono">
+          <div className="ml-auto flex items-center gap-3 text-xs text-[var(--muted-foreground)] font-mono">
             <span className="tabular-nums">
               {String(active + 1).padStart(2, "0")} / {String(SLIDES.length).padStart(2, "0")}
             </span>
             <button
               onClick={() => setPaused((p) => !p)}
               aria-label={paused ? "Play" : "Pause"}
-              className="size-8 rounded-full glass-strong flex items-center justify-center text-white hover:bg-white/15 transition"
+              className="size-8 rounded-full glass-strong flex items-center justify-center text-[var(--foreground)] hover:bg-[var(--accent)]/15 transition"
             >
               {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
             </button>
@@ -317,9 +317,9 @@ export function HeroSlider() {
       </div>
 
       {/* Scroll cue */}
-      <div className="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 z-10 hidden md:flex flex-col items-center gap-1.5 text-white/50">
+      <div className="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 z-10 hidden md:flex flex-col items-center gap-1.5 text-[var(--muted-foreground)]/70">
         <span className="text-[10px] uppercase tracking-[0.3em]">Scroll</span>
-        <span className="block w-px h-8 bg-gradient-to-b from-white/60 to-transparent" />
+        <span className="block w-px h-8 bg-gradient-to-b from-[var(--muted-foreground)] to-transparent" />
       </div>
     </section>
   );

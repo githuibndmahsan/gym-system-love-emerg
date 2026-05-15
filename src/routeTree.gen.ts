@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TrainersRouteImport } from './routes/trainers'
+import { Route as SuperAdminRouteImport } from './routes/super-admin'
 import { Route as ClassesRouteImport } from './routes/classes'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
@@ -17,6 +18,11 @@ import { Route as IndexRouteImport } from './routes/index'
 const TrainersRoute = TrainersRouteImport.update({
   id: '/trainers',
   path: '/trainers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SuperAdminRoute = SuperAdminRouteImport.update({
+  id: '/super-admin',
+  path: '/super-admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClassesRoute = ClassesRouteImport.update({
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/classes': typeof ClassesRoute
+  '/super-admin': typeof SuperAdminRoute
   '/trainers': typeof TrainersRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/classes': typeof ClassesRoute
+  '/super-admin': typeof SuperAdminRoute
   '/trainers': typeof TrainersRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/classes': typeof ClassesRoute
+  '/super-admin': typeof SuperAdminRoute
   '/trainers': typeof TrainersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/classes' | '/trainers'
+  fullPaths: '/' | '/admin' | '/classes' | '/super-admin' | '/trainers'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/classes' | '/trainers'
-  id: '__root__' | '/' | '/admin' | '/classes' | '/trainers'
+  to: '/' | '/admin' | '/classes' | '/super-admin' | '/trainers'
+  id: '__root__' | '/' | '/admin' | '/classes' | '/super-admin' | '/trainers'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   ClassesRoute: typeof ClassesRoute
+  SuperAdminRoute: typeof SuperAdminRoute
   TrainersRoute: typeof TrainersRoute
 }
 
@@ -76,6 +86,13 @@ declare module '@tanstack/react-router' {
       path: '/trainers'
       fullPath: '/trainers'
       preLoaderRoute: typeof TrainersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/super-admin': {
+      id: '/super-admin'
+      path: '/super-admin'
+      fullPath: '/super-admin'
+      preLoaderRoute: typeof SuperAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/classes': {
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   ClassesRoute: ClassesRoute,
+  SuperAdminRoute: SuperAdminRoute,
   TrainersRoute: TrainersRoute,
 }
 export const routeTree = rootRouteImport
